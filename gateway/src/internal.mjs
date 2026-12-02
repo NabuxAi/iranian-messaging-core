@@ -52,11 +52,17 @@ const normEmail = v => {
 export function errorBody(err) {
   if (err instanceof AccountError) return [err.status, { detail: err.message }];
   const msg = String(err?.message || 'ERROR');
+  if (msg === 'WEB_SEND_RATE_LIMIT') return [429,{detail:msg,retry_after_seconds:err.retryAfter}];
   if (msg.startsWith('PROVIDER_')) return [502, { detail: msg, ...(err.detail ? { provider_detail: String(err.detail).slice(0, 300) } : {}) }];
   return [400, { detail: msg }];
 }
 
 const ERRORS_FA = {
+  WEB_SEND_RATE_LIMIT: 'سقف ارسال یا فاصله زمانی تنظیم‌شده هنوز اجازه ارسال بعدی را نمی‌دهد.',
+  INVALID_WEB_SEND_MAX: 'سقف پیام در ساعت باید عدد صحیح بین ۱ تا ۱۲ باشد.',
+  INVALID_WEB_SEND_INTERVAL: 'فاصله ارسال باید عدد صحیح بین ۲۰ تا ۳۶۰۰ ثانیه باشد.',
+  INVALID_ALLOW_DEFAULT_CHAT: 'اجازه ارسال به کانال پیش‌فرض باید بله یا خیر باشد.',
+  WEB_POLICY_ONLY: 'این تنظیمات فقط برای حساب مرورگری است.',
   BOT_TOKEN_REJECTED: 'پیام‌رسان این توکن را نپذیرفت. توکن را دوباره از بات‌ساز بگیرید.',
   INVALID_BOT_TOKEN: 'این توکن معتبر به نظر نمی‌رسد.',
   INVALID_CHAT_ID: 'شناسهٔ گفت‌وگو معتبر نیست.',
@@ -79,6 +85,11 @@ const ERRORS_FA = {
   MEDIA: 'فایل از آن نشانی گرفته نشد.'
 };
 const ERRORS_EN = {
+  WEB_SEND_RATE_LIMIT: 'The hourly limit or minimum interval has not cleared. No message was sent.',
+  INVALID_WEB_SEND_MAX: 'Messages per hour must be an integer between 1 and 12.',
+  INVALID_WEB_SEND_INTERVAL: 'Interval must be an integer between 20 and 3600 seconds.',
+  INVALID_ALLOW_DEFAULT_CHAT: 'allow_default_chat must be a boolean.',
+  WEB_POLICY_ONLY: 'These settings are only for browser accounts.',
   BOT_TOKEN_REJECTED: 'The messenger rejected this token. Take it again from the bot maker.',
   INVALID_BOT_TOKEN: 'This does not look like a bot token.',
   INVALID_CHAT_ID: 'The chat id is not valid.',
@@ -247,6 +258,7 @@ export function internalRouter({ config, store, accounts, messengers, companion 
   const fail = (res, err, where, fields = {}) => {
     const [status, out] = errorBody(err);
     log(where, { ...fields, ok: false, error: String(out.detail).slice(0, 60) });
+    if (status===429 && out.retry_after_seconds) res.set('Retry-After',String(out.retry_after_seconds));
     res.status(status).json({ ...out, error: errorText(out.detail) });
   };
 
@@ -256,7 +268,7 @@ export function internalRouter({ config, store, accounts, messengers, companion 
     return { ...summary(a), custom_label: v.custom_label, bot_name: v.bot_name, verified: v.verified,
       messenger_label: m ? { fa: m.fa, en: m.label } : { fa: a.messenger, en: a.messenger },
       chat_hint: m ? m.chatHint : null, default_chat_title: v.default_chat_title, allowed_chats: v.allowed_chats,
-      send_enabled: v.send_enabled, capabilities: v.capabilities, updated_at: v.updated_at,
+      send_enabled: v.send_enabled, ...(v.web_send_policy ? {web_send_policy:v.web_send_policy} : {}), capabilities: v.capabilities, updated_at: v.updated_at,
       can: a.mode === 'web' ? { send_text: true, send_file: false, read_updates: true } : { send_text: m ? can(m, 'send_text') : false, send_file: m ? can(m, 'send_file') : false,
         read_updates: m ? can(m, 'get_updates') : false },
       send_kinds: a.mode !== 'web' && m && can(m, 'send_file') ? SEND_KINDS : ['text'] };
@@ -281,6 +293,9 @@ export function internalRouter({ config, store, accounts, messengers, companion 
         if (typeof b.send_enabled !== 'boolean') throw new AccountError('INVALID_SEND_ENABLED');
         changes.sendEnabled = b.send_enabled;
       }
+      if (b.allow_default_chat !== undefined) changes.allowDefaultChat=b.allow_default_chat;
+      if (b.web_send_max_per_hour !== undefined) changes.webMaxPerHour=b.web_send_max_per_hour;
+      if (b.web_send_min_interval_seconds !== undefined) changes.webMinIntervalSeconds=b.web_send_min_interval_seconds;
       const updated = await accounts.updateSettings(a, changes);
       log('manage', { action: 'settings', messenger: a.messenger, ok: true });
       res.json({ ok: true, provider: config.providerId, account: settingsOf(updated) });

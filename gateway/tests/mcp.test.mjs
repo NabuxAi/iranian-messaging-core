@@ -169,3 +169,35 @@ test('with two bots on one messenger the account must be named', async () => {
     assert.equal(named.isError, false, named.text);
   } finally { await gw.close(); }
 });
+
+test('web MCP send uses an allowed default channel and the same rate policy', async()=>{
+  const gw=await startGateway({env:{IRAN_WEB_COMPANION_ENABLED:'1'}});
+  try{
+    const b=await signIn(gw);
+    const {tokens}=await connectClient(gw,b);
+    const owner={sub:'user-1',email:'owner@example.com',email_verified:true};
+    const start=await internal(gw,'/internal/v1/connect/start',{method:'POST',body:{owner,method:'rubika.web_companion',fields:{acknowledge_risk:true}}});
+    const code=start.json.message.en.match(/Pairing code: ([A-Za-z0-9_-]{32})/)[1];
+    const relay=async(route,body,token)=>fetch(gw.base+'/companion/v1/'+route,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+    const pair=await (await relay('pair',{code})).json();
+    await relay('heartbeat',{signed_in:true,approved:true},pair.token);
+    const a=gw.store.account(pair.account_key);
+    await gw.accounts.updateSettings(a,{defaultChat:'channel-42',allowDefaultChat:true,sendEnabled:true,webMaxPerHour:3,webMinIntervalSeconds:60});
+    const tool='rubika_web_send_message';
+    const tools=(await rpc(gw,tokens.access_token,'tools/list')).json.result.tools;
+    assert.ok(tools.some(t=>t.name===tool && !t.inputSchema.required.includes('chatId')));
+    const send=callTool(gw,tokens.access_token,tool,{text:'MCP test',confirm:true});
+    let job;
+    for(let i=0;i<60&&!job;i++){
+      job=(await (await relay('next',{},pair.token)).json()).job;
+      if(!job)await new Promise(r=>setTimeout(r,10));
+    }
+    assert.equal(job.args.chatId,'channel-42');
+    assert.equal((await relay('authorize',{id:job.id},pair.token)).status,200);
+    assert.equal((await relay('result',{id:job.id,ok:true,result:{messageId:'sent-mcp-test'}},pair.token)).status,200);
+    assert.equal((await send).isError,false);
+    const limited=await callTool(gw,tokens.access_token,tool,{text:'Too soon',confirm:true});
+    assert.equal(limited.isError,true);
+    assert.match(limited.text,/WEB_SEND_RATE_LIMIT/);
+  }finally{await gw.close()}
+});

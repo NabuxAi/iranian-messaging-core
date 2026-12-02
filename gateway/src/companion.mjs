@@ -2,6 +2,7 @@
 // Login credentials, cookies and browser profiles never leave the user's device.
 import express from 'express';
 import { randomToken, randomString, sha256, safeEqual } from './crypto.mjs';
+import { webSendAvailability } from './web-send-policy.mjs';
 
 const PAIR_TTL = 10 * 60_000, ONLINE_TTL = 60_000, JOB_TTL = 50_000;
 const text = (fa, en) => ({ fa, en });
@@ -123,9 +124,12 @@ export function createCompanion({ config, store }) {
     const {a,key}=req.companion,j=jobs.get(key);
     if(!a||!j||j.id!==req.body?.id||!j.delivered||j.authorized||j.expires<=now()||
       j.op!=='sendMessage'||!writeAllowed(a,j.args)) return res.status(409).json({detail:'job_not_authorized'});
-    const times=(a.web_send_attempts||[]).filter(x=>x>now()-3600_000);
-    if(times.length>=12||(times.length&&now()-times.at(-1)<20_000)) return res.status(429).json({detail:'WEB_SEND_RATE_LIMIT'});
-    store.updateAccount(a.key,{web_send_attempts:[...times,now()]});
+    const at=now(), availability=webSendAvailability(a,at);
+    if(availability.retryAfter) {
+      res.set('Retry-After',String(availability.retryAfter));
+      return res.status(429).json({detail:'WEB_SEND_RATE_LIMIT',retry_after_seconds:availability.retryAfter});
+    }
+    store.updateAccount(a.key,{web_send_attempts:[...availability.recent,at]});
     j.authorized=true;
     res.json({ok:true});
   });
@@ -142,6 +146,8 @@ export function createCompanion({ config, store }) {
     if(op==='sendMessage'){
       if(!writeAllowed(a,args)) throw fault('EXPLICIT_CONFIRMATION_OR_CHAT_ALLOWLIST_REQUIRED');
       if(typeof args.text!=='string'||!args.text.trim()||args.text.length>4000) throw fault('INVALID_MESSAGE');
+      const {retryAfter}=webSendAvailability(a,now());
+      if(retryAfter) throw Object.assign(fault('WEB_SEND_RATE_LIMIT'),{retryAfter});
     }
     return new Promise((resolve,reject)=>{
       const j={id:randomToken(24),op,args,expires:now()+JOB_TTL,delivered:false,authorized:false};
@@ -156,7 +162,11 @@ export function createCompanion({ config, store }) {
       preview:({chatId,text})=>({approvedRecipient:exactChat(chatId)&&a.allowed_chats.includes(chatId),sendEnabled:a.send_enabled===true,willSend:false,text}),
       listChats:({limit:n=30,query=''}={})=>run(a,'listChats',{limit:limit(n),query:String(query).slice(0,100)}),
       readChat:({chatId,limit:n=20})=>{if(!exactChat(chatId))throw fault('INVALID_CHAT_ID');return run(a,'readChat',{chatId,limit:limit(n)})},
-      sendMessage:({chatId,text,confirm})=>run(a,'sendMessage',{chatId,text,confirm}),
+      sendMessage:({chatId,text,confirm})=>{
+        const target=chatId ?? a.default_chat;
+        if(!exactChat(target)) throw fault('CHAT_ID_REQUIRED');
+        return run(a,'sendMessage',{chatId:target,text,confirm});
+      },
       sendFile:()=>{throw fault('WEB_FILE_NOT_SUPPORTED')}
     };
   }

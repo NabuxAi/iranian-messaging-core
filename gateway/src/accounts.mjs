@@ -5,6 +5,7 @@
 import { createBotOps } from '../../src/bot.mjs';
 import { randomString, sha256 } from './crypto.mjs';
 import { can, messengerById } from './messengers.mjs';
+import { WEB_SEND_LIMITS, validInteger, webSendPolicy } from './web-send-policy.mjs';
 
 const MAX_CHATS = 50;
 const now = () => Math.floor(Date.now() / 1000);
@@ -86,6 +87,7 @@ export function createAccounts({ store, keys, fetcher, messengers, companion, ma
       default_chat_title: account.default_chat_title || null,
       allowed_chats: [...account.allowed_chats],
       send_enabled: account.send_enabled === true,
+      ...(account.mode === 'web' ? {web_send_policy:webSendPolicy(account)} : {}),
       capabilities: account.mode === 'web' ? ['list_chats','read_chat','send_text'] : m ? [...m.adapter.capabilities] : [],
       connected_at: iso(account.created_at),
       updated_at: iso(account.updated_at)
@@ -155,7 +157,7 @@ export function createAccounts({ store, keys, fetcher, messengers, companion, ma
       };
     },
 
-    async updateSettings(account, { defaultChat, allowedChats, sendEnabled, label: newLabel }) {
+    async updateSettings(account, { defaultChat, allowedChats, sendEnabled, label: newLabel, allowDefaultChat, webMaxPerHour, webMinIntervalSeconds }) {
       const m = messenger(account.messenger);
       const changes = {};
       if (newLabel !== undefined) changes.custom_label = cleanLabel(newLabel);
@@ -167,6 +169,24 @@ export function createAccounts({ store, keys, fetcher, messengers, companion, ma
         changes.default_chat = chat;
         changes.default_chat_title = chat && account.mode !== 'web' ? await chatTitle(m, settingsOf(account), chat) : null;
       }
+      if (allowDefaultChat !== undefined || webMaxPerHour !== undefined || webMinIntervalSeconds !== undefined) {
+        if (account.mode !== 'web') throw new AccountError('WEB_POLICY_ONLY');
+        if (allowDefaultChat !== undefined && typeof allowDefaultChat !== 'boolean') throw new AccountError('INVALID_ALLOW_DEFAULT_CHAT');
+        if (webMaxPerHour !== undefined) {
+          if (!validInteger(webMaxPerHour,1,WEB_SEND_LIMITS.maxPerHour)) throw new AccountError('INVALID_WEB_SEND_MAX');
+          changes.web_send_max_per_hour=webMaxPerHour;
+        }
+        if (webMinIntervalSeconds !== undefined) {
+          if (!validInteger(webMinIntervalSeconds,WEB_SEND_LIMITS.minIntervalSeconds,WEB_SEND_LIMITS.maxIntervalSeconds)) throw new AccountError('INVALID_WEB_SEND_INTERVAL');
+          changes.web_send_min_interval_seconds=webMinIntervalSeconds;
+        }
+        if (allowDefaultChat === true) {
+          const chat=changes.default_chat ?? account.default_chat;
+          if (!chat || chat==='*') throw new AccountError('INVALID_CHAT_ID');
+          changes.allowed_chats=parseChats([...(changes.allowed_chats ?? account.allowed_chats),chat]);
+        }
+      }
+      if (account.mode === 'web' && (changes.default_chat ?? account.default_chat)==='*') throw new AccountError('INVALID_CHAT_ID');
       return store.updateAccount(account.key, changes);
     },
 
