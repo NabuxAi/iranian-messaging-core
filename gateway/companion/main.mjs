@@ -7,7 +7,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { createWebOps } from '@nabuxai/iranian-messaging-core';
 
-const base='https://ir.nabuxai.com/companion/v1';
+const origins=new Set(['https://ir.nabuxai.com','https://ir.nabuxai.ir']);
+const requestedOrigin=process.argv.slice(2).find(a=>a.startsWith('--gateway='))?.slice(10);
+const args=process.argv.slice(2).filter(a=>!a.startsWith('--gateway='));
+let origin=requestedOrigin||'https://ir.nabuxai.com';
+if(!origins.has(origin))throw new Error('Invalid Nabux gateway origin');
 const root=path.join(os.homedir(),'.nabuxai','iranian-social');
 const rl=createInterface({input:stdin,output:stdout});
 const ids=['bale','eitaa','rubika','soroushplus','gap'];
@@ -17,7 +21,7 @@ let creds,ops,stopping=false;
 for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{stopping=true;rl.close()});
 const folder=k=>{if(!validKey(k))throw new Error('Invalid account key');return path.join(root,k)};
 async function api(route,data={},token=creds?.token){
-  const res=await fetch(base+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10_000),
+  const res=await fetch(origin+'/companion/v1'+route,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10_000),
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(data)});
   if(!res.ok)throw Object.assign(new Error('Gateway HTTP '+res.status),{status:res.status});
   return res.json();
@@ -28,13 +32,16 @@ function validate(c){
 }
 async function main(){
   if(!stdin.isTTY)throw new Error('Run in an interactive terminal on your own device.');
-  if(process.argv[2]==='resume'){
-    creds=JSON.parse(await readFile(path.join(folder(process.argv[3]),'connection.json'),'utf8'));
+  if(args[0]==='resume'){
+    creds=JSON.parse(await readFile(path.join(folder(args[1]),'connection.json'),'utf8'));
     validate(creds);
+    const savedOrigin=creds.gateway||'https://ir.nabuxai.com';
+    if(!origins.has(savedOrigin)||(requestedOrigin&&requestedOrigin!==savedOrigin))throw new Error('Gateway does not match the saved connection');
+    origin=savedOrigin;
   }else{
     console.log('Nabux browser companion. Only connect your own account. Your sign-in remains local; requested chat data travels through the gateway.');
-    const code=(await rl.question('Pairing code shown in Social MCP: ')).trim();
-    creds=await api('/pair',{code},null);validate(creds);
+    const code=(await rl.question('Pairing code shown in Iran MCP or Social MCP: ')).trim();
+    creds=await api('/pair',{code},null);validate(creds);creds.gateway=origin;
     await mkdir(folder(creds.account_key),{recursive:true,mode:0o700});
     await writeFile(path.join(folder(creds.account_key),'connection.json'),JSON.stringify(creds),{mode:0o600,flag:'wx'});
   }

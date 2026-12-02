@@ -137,3 +137,55 @@ test('sign out clears the session and a tampered session cookie is ignored', asy
     assert.ok(!b.jar.has('irm_session'));
   } finally { await gw.close(); }
 });
+
+test('Direct Web is a separate owner-scoped dashboard pairing flow', async () => {
+  const gw = await startGateway({env:{IRAN_WEB_COMPANION_ENABLED:'1'}});
+  try {
+    const b = await signIn(gw);
+    const bot = await b.go('/dashboard/accounts/new?lang=en');
+    assert.ok(bot.text.includes('Official Bot API'));
+    assert.ok(bot.text.includes('Direct Web'));
+    assert.ok(bot.text.includes('name="token"'));
+    const web = await b.go('/dashboard/accounts/new?mode=web&messenger=rubika&lang=en');
+    assert.equal(web.status,200);
+    assert.ok(web.text.includes('Start browser connection'));
+    assert.ok(!web.text.includes('name="token"'));
+    const csrf=csrfOf(web.text);
+    assert.equal((await b.go('/dashboard/accounts/web',{method:'POST',form:{csrf,messenger:'rubika'}})).status,400);
+    assert.equal((await b.go('/dashboard/accounts/web',{method:'POST',form:{csrf,messenger:'invalid',acknowledge_risk:'1'}})).status,400);
+    const added=await b.go('/dashboard/accounts/web',{method:'POST',form:{csrf,messenger:'rubika',acknowledge_risk:'1'}});
+    assert.equal(added.status,303);
+    const page=await b.go(added.location);
+    assert.equal(page.status,200);
+    assert.ok(page.text.includes('npm run companion'));
+    const code=page.text.match(/class="nx-key">([A-Za-z0-9_-]{32})<\/code>/)[1];
+    const other=await startOther(gw);
+    assert.equal((await other.go(added.location)).status,303);
+    assert.equal((await other.go(added.location+'/status')).status,404);
+    const pending=await b.go(added.location+'/status');
+    assert.equal(JSON.parse(pending.text).status,'pending');
+    const relay=async(route,body,token)=>fetch(gw.base+'/companion/v1/'+route,{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+    const paired=await (await relay('pair',{code})).json();
+    assert.equal(paired.messenger,'rubika');
+    assert.equal((await relay('heartbeat',{signed_in:true,approved:true,label:'My browser'},paired.token)).status,200);
+    const done=await b.go(added.location+'/status');
+    assert.deepEqual(JSON.parse(done.text),{status:'done',account:paired.account_key});
+    const account=await b.go(added.location);
+    assert.equal(account.location,'/dashboard/accounts/'+paired.account_key+'?done=added');
+    assert.equal(gw.store.account(paired.account_key).send_enabled,false);
+    const accountPage=await b.go(account.location);
+    assert.equal(accountPage.status,200);
+    assert.ok(accountPage.text.includes('My browser'));
+    assert.ok(!accountPage.text.includes('name="token"'));
+  } finally {await gw.close();}
+});
+test('Direct Web remains hidden when disabled',async()=>{
+  const gw=await startGateway();
+  try {
+    const b=await signIn(gw);
+    const page=await b.go('/dashboard/accounts/new?mode=web&lang=en');
+    assert.ok(!page.text.includes('Direct Web'));
+    assert.ok(page.text.includes('name="token"'));
+    assert.equal((await b.go('/dashboard/accounts/web',{method:'POST',form:{csrf:csrfOf(page.text),messenger:'bale',acknowledge_risk:'1'}})).status,404);
+  } finally {await gw.close();}
+});

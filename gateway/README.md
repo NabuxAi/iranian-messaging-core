@@ -7,7 +7,23 @@ One hosted, multi-tenant service for all five messengers in this family (Bale, E
 
 It runs the core's bot operations (`../src/bot.mjs`) with each account's own token and locks, and the official bot adapters from the published messenger packages. It has to run on a server with an Iranian IP: most of these bot APIs answer nothing else.
 
-**Phase 1 is bot mode only.** Web mode (the person's own account in a server-side Chrome with a ticketed live view for the sign-in code) is not in this service yet; the panel says so and points to the local `npx -y @nabuxai/<name>-mcp` servers for it.
+The gateway supports official bot tokens and an opt-in personal browser companion. The companion runs locally, not on the hosted gateway. The browser profile, credentials and login codes remain on the user's computer. Chat results requested by MCP are relayed over HTTPS. This is unofficial and may be restricted by the messenger.
+
+## Local browser companion
+
+1. Sign in at https://ir.nabuxai.ir/dashboard/accounts/new and select **Direct Web**, choose the messenger, and acknowledge the connection.
+2. On your own computer with Node.js 20+ and Chrome installed, clone this repository and run:
+
+    git clone https://github.com/NabuxAi/iranian-messaging-core.git
+    cd iranian-messaging-core/gateway
+    npm install
+    npm run companion -- --gateway=https://ir.nabuxai.ir
+
+3. Enter the one-time pairing code from the dashboard, sign in directly in the opened browser, then approve the connection in the terminal. The dashboard updates automatically.
+4. Leave the companion running. Resume using the account key shown in the dashboard: `npm run companion -- resume ACCOUNT_KEY`.
+5. The browser tools are `<messenger>_web_list_chats`, `<messenger>_web_read_chat` and `<messenger>_web_send_message`. Sending is off by default; it requires the exact permitted chat, enabled sending, explicit approval and local confirmation. Files and automatic bulk publishing are not supported in this mode.
+
+The deployment flag `IRAN_WEB_COMPANION_ENABLED=1` enables Direct Web. It remains opt-in for the gateway operator until a real-provider smoke test succeeds. For a dashboard on the .com domain, use `--gateway=https://ir.nabuxai.com` instead. Revoke the account in the dashboard to disconnect the relay; sign out from the messenger locally to remove the browser session.
 
 ## What an account is
 
@@ -103,21 +119,3 @@ APP_SECRET_KEY=$(openssl rand -hex 32) PUBLIC_BASE_URL=http://localhost:8000 DAT
 Docker: `docker build -f gateway/Dockerfile .` from the repository root. Coolify: Docker Compose build pack, base directory `/gateway`, compose file `/docker-compose.coolify.yml`, domain `https://ir.nabuxai.com` on service `iran-gateway` port 8000, on a server in Iran. Run one replica: the state is one JSON file on the `/data` volume. Health: `GET /healthz`.
 
 Logs are one JSON line per event: paths without query strings and with account keys cut to their prefix; never tokens, codes, cookies, sub/email or message bodies.
-
-
-## Local browser companion
-
-Experimental, opt-in (gateway operator sets `IRAN_WEB_COMPANION_ENABLED=1` only after testing). The hosted gateway can link personal accounts from Social MCP; authentication takes place in a separate visible Chrome profile on the user's own computer, never on the hosted server. Chat data requested by authorized clients is relayed over HTTPS. Browser sessions, OTPs and passwords stay local. Unofficial access may cause restrictions; use only your own account.
-
-Requirements: Node.js 20+, Google Chrome, and an account in Social MCP. On your own computer:
-
-```sh
-git clone https://github.com/NabuxAi/iranian-messaging-core.git
-cd iranian-messaging-core/gateway
-npm install
-npm run companion
-````
-
-In Social MCP, choose Iranian messengers, your messenger, then personal account (browser). Accept the risk disclosure. Enter the one-time pairing code in the companion. Sign in within Chrome yourself and approve the link. Keep the terminal and Chrome open. To resume, use the command printed after linking. Disconnect from Social to revoke the dedicated token; sign out in the messenger to end its local browser session.
-
-Initial capabilities: list chats, read one chat via MCP, and send one text message after enabling sends, allowing an exact chat and approving the exact message on the local device. Automated publishing, file sends and bulk sends are not supported for personal accounts. Never automatically retry a send when delivery is uncertain. This feature remains disabled by default until real-provider smoke tests succeed.

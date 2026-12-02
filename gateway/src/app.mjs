@@ -82,7 +82,7 @@ export function createApp(config, deps = {}) {
 
   app.use('/companion/v1', companion.router);
   app.use('/internal/v1', internalRouter({ config, store, accounts, messengers, companion }));
-  app.use(panelRouter({ config, keys, store, accounts, messengers, sessions, nabuauth, oauth, version: VERSION }));
+  app.use(panelRouter({ config, keys, store, accounts, messengers, sessions, nabuauth, oauth, companion, version: VERSION }));
 
   app.use((_req, res) => res.status(404).type('text/plain').send('not found'));
   app.use((err, _req, res, _next) => {
