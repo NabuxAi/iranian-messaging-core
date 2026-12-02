@@ -313,11 +313,11 @@ function described(fid, hint, error) {
     aria: { 'aria-describedby': ids || null, 'aria-invalid': error != null ? 'true' : null }
   };
 }
-export function textField(name, label, { type = 'text', value = '', placeholder = '', hint = null, error = null, required = false, ltr = false, autocomplete = null, cls = '' } = {}) {
+export function textField(name, label, { type = 'text', value = '', placeholder = '', hint = null, error = null, required = false, ltr = false, autocomplete = null, cls = '', min = null, max = null, step = null } = {}) {
   const fid = `f-${name}`;
   const d = described(fid, hint, error);
   const val = value && type !== 'password' ? value : null;
-  return html`<div class="nx-field nx-field--input"><label class="nx-field__label" for="${fid}">${label}</label><input class="nx-input ${cls}" id="${fid}" name="${name}" type="${type}"${attrs({ value: val, placeholder: placeholder || null, required, dir: ltr ? 'ltr' : null, autocomplete, ...d.aria })}>${d.errHtml}${d.hintHtml}</div>`;
+  return html`<div class="nx-field nx-field--input"><label class="nx-field__label" for="${fid}">${label}</label><input class="nx-input ${cls}" id="${fid}" name="${name}" type="${type}"${attrs({ value: val, placeholder: placeholder || null, required, dir: ltr ? 'ltr' : null, autocomplete, min, max, step, ...d.aria })}>${d.errHtml}${d.hintHtml}</div>`;
 }
 export function selectField(name, label, options, { value = '', hint = null } = {}) {
   const fid = `f-${name}`;

@@ -86,10 +86,11 @@ test('chat relay, send locks, one-time local authorization and revocation',async
     assert.equal((await relay(gw,'authorize',{id:job.id},token)).status,409);
     await relay(gw,'result',{id:job.id,ok:true,result:{messageId:'sent-id'}},token);
     assert.equal((await writing).json.message_id,'sent-id');
-    const rate=send(gw,key,{confirm:true}),next=await take(gw,token);
-    assert.equal((await relay(gw,'authorize',{id:next.id},token)).status,429);
-    await relay(gw,'result',{id:next.id,ok:false},token);
-    assert.equal((await rate).status,400);
+    const rate=await send(gw,key,{confirm:true});
+    assert.equal(rate.status,429);
+    assert.equal(rate.json.detail,'WEB_SEND_RATE_LIMIT');
+    assert.ok(rate.json.retry_after_seconds>0);
+    assert.equal((await relay(gw,'next',{},token)).json.job,null);
     assert.equal((await internal(gw,'/internal/v1/accounts/'+key+'/remove',{method:'POST',body:{owner}})).status,200);
     assert.equal((await relay(gw,'heartbeat',{signed_in:true},token)).status,401);
     assert.ok(!gw.lines.join('\n').includes('Test message'));
@@ -102,5 +103,57 @@ test('cancellation invalidates pending companion credentials',async()=>{
     assert.equal((await internal(gw,'/internal/v1/connect/'+p.session+'/cancel',{method:'POST',body:{owner:other}})).status,404);
     assert.equal((await internal(gw,'/internal/v1/connect/'+p.session+'/cancel',{method:'POST',body:{owner}})).status,200);
     assert.equal((await relay(gw,'heartbeat',{signed_in:true,approved:true},p.token)).status,401);
+  }finally{await gw.close()}
+});
+
+test('owner sets a permitted default channel, rolling quota and interval; limits cannot be bypassed',async()=>{
+  const gw=await startGateway({env:{IRAN_WEB_COMPANION_ENABLED:'1'}});
+  try{
+    const p=await pair(gw),key=p.account_key,token=p.token;
+    await relay(gw,'heartbeat',{signed_in:true,approved:true},token);
+    const a=gw.store.account(key);
+    assert.deepEqual(gw.accounts.view(a).web_send_policy,{max_per_hour:12,min_interval_seconds:20});
+    for(const fields of [{web_send_max_per_hour:13},{web_send_max_per_hour:0},{web_send_max_per_hour:1.5},{web_send_max_per_hour:'2'},{web_send_min_interval_seconds:19},{web_send_min_interval_seconds:3601},{default_chat:'*',allow_default_chat:true},{allow_default_chat:'yes'}]){
+      assert.equal((await settings(gw,key,fields)).status,400,JSON.stringify(fields));
+    }
+    assert.equal((await settings(gw,key,{web_send_max_per_hour:2},other)).status,404);
+    const configured=await settings(gw,key,{default_chat:'channel-1',allow_default_chat:true,send_enabled:true,web_send_max_per_hour:2,web_send_min_interval_seconds:120});
+    assert.equal(configured.status,200);
+    assert.deepEqual(configured.json.account.web_send_policy,{max_per_hour:2,min_interval_seconds:120});
+    assert.deepEqual(a.allowed_chats,['channel-1']);
+    assert.equal(a.default_chat,'channel-1');
+    assert.equal((await send(gw,key,{confirm:true,chat_id:'other'})).status,400);
+    const first=gw.accounts.ops(a).sendMessage({text:'Test default',confirm:true});
+    const j=await take(gw,token);
+    assert.equal(j.args.chatId,'channel-1');
+    assert.equal((await relay(gw,'authorize',{id:j.id},token)).status,200);
+    await relay(gw,'result',{id:j.id,ok:true,result:{messageId:'first'}},token);
+    assert.equal((await first).messageId,'first');
+    const early=await send(gw,key,{confirm:true,chat_id:''});
+    assert.equal(early.status,429);
+    assert.ok(early.json.retry_after_seconds>=119);
+    gw.store.updateAccount(key,{web_send_attempts:[Date.now()-121000]});
+    const second=send(gw,key,{confirm:true,chat_id:''});
+    const j2=await take(gw,token);
+    assert.equal(j2.args.chatId,'channel-1');
+    assert.equal((await relay(gw,'authorize',{id:j2.id},token)).status,200);
+    await relay(gw,'result',{id:j2.id,ok:true,result:{messageId:'second'}},token);
+    assert.equal((await second).json.message_id,'second');
+    gw.store.updateAccount(key,{web_send_attempts:[Date.now()-242000,Date.now()-121000]});
+    const quota=await send(gw,key,{confirm:true,chat_id:''});
+    assert.equal(quota.status,429);
+    assert.ok(quota.json.retry_after_seconds>3000);
+    // Changing settings does not clear persisted attempts.
+    assert.equal((await settings(gw,key,{web_send_min_interval_seconds:20})).status,200);
+    assert.equal(a.web_send_attempts.length,2);
+    assert.equal((await send(gw,key,{confirm:true,chat_id:''})).status,429);
+    // Recheck changed settings at local authorization, not just enqueue.
+    gw.store.updateAccount(key,{web_send_attempts:[Date.now()-121000]});
+    const racing=send(gw,key,{confirm:true,chat_id:''});
+    const j3=await take(gw,token);
+    assert.equal((await settings(gw,key,{web_send_max_per_hour:1})).status,200);
+    assert.equal((await relay(gw,'authorize',{id:j3.id},token)).status,429);
+    await relay(gw,'result',{id:j3.id,ok:false},token);
+    assert.equal((await racing).status,400);
   }finally{await gw.close()}
 });

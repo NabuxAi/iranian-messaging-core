@@ -115,8 +115,8 @@ export function buildMcpServer({ ownerId, store, accounts, messengers, version, 
       {account,limit,query:z.string().max(100).optional()},READ,args=>accounts.ops(pick(args)).listChats(args));
     tool(m.id+'_web_read_chat',m.label+' Web: read chat','Read one chat using your connected local browser.',
       {account,chatId,limit},READ,args=>accounts.ops(pick(args)).readChat(args));
-    tool(m.id+'_web_send_message',m.label+' Web: send text','Send one text message. Requires enabled sending, exact recipient permission, explicit approval, and local device confirmation. Never retry automatically after uncertain delivery.',
-      {account,chatId,text:z.string().min(1).max(4000),confirm},WRITE,args=>accounts.ops(pick(args)).sendMessage(args));
+    tool(m.id+'_web_send_message',m.label+' Web: send text','Send one text message to a permitted chat; omit chatId to use the configured default. Requires enabled sending, exact recipient permission, explicit approval, local device confirmation and account rate limits. Never retry automatically after uncertain delivery.',
+      {account,chatId:chatId.optional().describe('Exact permitted chat ID; omit to use the account default.'),text:z.string().min(1).max(4000),confirm},WRITE,args=>accounts.ops(pick(args)).sendMessage(args));
   }
   return server;
 }

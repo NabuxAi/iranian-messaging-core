@@ -53,7 +53,7 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
   const mName = (ctx, m) => (ctx.lang === 'fa' ? m.fa : m.label);
   const toastOf = (ctx, req) => ({
     added: ctx.pick('حساب وصل شد', 'Account connected'), saved: ctx.pick('ذخیره شد', 'Saved'), checked: ctx.pick('بررسی شد', 'Checked'),
-    removed: ctx.pick('حذف شد', 'Removed'), revoked: ctx.pick('دسترسی‌ها قطع شد', 'Access revoked')
+    sent: ctx.pick('پیام ارسال شد','Message sent'), removed: ctx.pick('حذف شد', 'Removed'), revoked: ctx.pick('دسترسی‌ها قطع شد', 'Access revoked')
   })[String(req.query.done || '')] || null;
 
   const loginUrl = next => `/auth/nabu/login?next=${encodeURIComponent(safeNext(next))}`;
@@ -366,20 +366,31 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
       button(ctx.pick('بررسی اتصال', 'Check connection'), null, { variant: 'ghost', size: 'sm', iconName: 'refresh' })) });
     const settings = card(html`<form method="post" action="/dashboard/accounts/${a.key}/settings" class="nx-stack nx-stack--md">${ctx.csrfField()}
       ${textField('default_chat', ctx.pick('کانال یا گفت‌وگوی پیش‌فرض', 'Default channel or chat'), { value: v.default_chat || '', ltr: true, placeholder: '@channel',
-        hint: ctx.pick(`انتشار از Social و ابزارها بدون chatId به این‌جا می‌رود. ${ctx.text(m.chatHint)}${v.default_chat_title ? ` — ${v.default_chat_title}` : ''}`,
+        hint: v.mode === 'web' ? ctx.pick('ارسال مستقیم و ابزار MCP بدون chatId از این مقصد استفاده می‌کنند؛ شناسه دقیق را از فهرست گفتگوها بگیرید.','Direct send and MCP without chatId use this destination; get its exact ID from the chat list.') : ctx.pick(`انتشار از Social و ابزارها بدون chatId به این‌جا می‌رود. ${ctx.text(m.chatHint)}${v.default_chat_title ? ` — ${v.default_chat_title}` : ''}`,
           `Publishing from Social, and tools called without a chatId, go here. ${ctx.text(m.chatHint)}${v.default_chat_title ? ` — ${v.default_chat_title}` : ''}`) })}
       ${textareaField('allowed_chats', ctx.pick('گفت‌وگوهای مجاز برای نوشتن', 'Chats it may write to'), { value: v.allowed_chats.join('\n'), ltr: true, mono: true, rows: 4,
         hint: v.mode === 'web' ? ctx.pick('هر خط یک شناسه دقیق گفت‌وگو. علامت * مجاز نیست.','One exact chat ID per line. Wildcards are not permitted.') : ctx.pick('هر خط یک گفت‌وگو. «*» یعنی هر گفت‌وگو. خالی یعنی هیچ‌جا.', 'One chat per line. "*" means any chat. Empty means none.') })}
-      ${checkbox('send_enabled', ctx.pick('ارسال روشن باشد (بدون این، بات فقط می‌خواند و پیش‌نمایش می‌دهد)', 'Sending is on (without it the bot only reads and previews)'), { checked: v.send_enabled })}
+      ${v.mode === 'web' ? stack([
+        checkbox('allow_default_chat',ctx.pick('به کانال پیش‌فرض بالا اجازه ارسال بده','Allow sending to the default chat above'),{checked:false}),
+        textField('web_send_max_per_hour',ctx.pick('حداکثر تعداد پیام در ساعت','Maximum messages per hour'),{type:'number',value:v.web_send_policy.max_per_hour,min:1,max:12,step:1,required:true,ltr:true,hint:ctx.pick('۱ تا ۱۲ پیام در هر ساعت متحرک','1–12 messages in a rolling hour')}),
+        textField('web_send_min_interval_seconds',ctx.pick('حداقل فاصله زمانی (ثانیه)','Minimum interval (seconds)'),{type:'number',value:v.web_send_policy.min_interval_seconds,min:20,max:3600,step:1,required:true,ltr:true,hint:ctx.pick('۲۰ تا ۳۶۰۰ ثانیه بین دو ارسال؛ ارسال مجدد خودکار انجام نمی‌شود.','20–3600 seconds between sends; no automatic retries.')})
+      ]) : ''}
+      ${checkbox('send_enabled', ctx.pick('ارسال روشن باشد (بدون این، حساب فقط می‌خواند و پیش‌نمایش می‌دهد)', 'Sending is on (otherwise the account only reads and previews)'), { checked: v.send_enabled })}
       <div>${button(ctx.pick('ذخیره', 'Save'))}</div></form>`, { title: ctx.pick('قفل‌های ارسال', 'Write locks'),
       subtitle: ctx.pick('هر ارسال از هوش مصنوعی نیاز به تأیید صریح (confirm)، گفت‌وگوی مجاز و روشن بودن ارسال دارد.', 'Every send from an AI needs an explicit confirm, an allowed chat, and sending on.') });
+    const webSend = v.mode === 'web' ? card(html`<form method="post" action="/dashboard/accounts/${a.key}/send" class="nx-stack nx-stack--md">${ctx.csrfField()}
+      ${selectField('chat_id',ctx.pick('مقصد','Recipient'),[['',v.default_chat ? ctx.pick('پیش‌فرض: ','Default: ')+v.default_chat : ctx.pick('کانال پیش‌فرض تنظیم نشده','No default chat set')],...v.allowed_chats.map(id=>[id,id])],{hint:ctx.pick('فقط گفت‌وگوهای مجاز','Only permitted chats')})}
+      ${textareaField('text',ctx.pick('متن پیام','Message'),{rows:4})}
+      ${checkbox('confirm',ctx.pick('ارسال همین پیام به مقصد انتخاب‌شده را تأیید می‌کنم.','I approve sending this exact message to the selected recipient.'),{checked:false})}
+      ${button(ctx.pick('ارسال پیام','Send message'),null,{attrs:{disabled:!v.send_enabled||v.status!=='connected'}})}
+      </form>`,{title:ctx.pick('ارسال مستقیم','Direct send'),subtitle:ctx.pick('پیام را در برنامه همراه روی دستگاه خود نیز تأیید کنید. محدودیت‌های ارسال اعمال می‌شوند.','Approve the exact message in your local companion too. Account limits apply.')}) : '';
     const replace = card(details(ctx.pick('جایگزینی توکن', 'Replace the token'), html`<form method="post" action="/dashboard/accounts/new" class="nx-stack nx-stack--md">${ctx.csrfField()}<input type="hidden" name="messenger" value="${a.messenger}">
       ${textField('token', ctx.pick('توکن تازه', 'New token'), { type: 'password', required: true, ltr: true, autocomplete: 'off', hint: ctx.pick('اگر توکن همین بات باشد، همین حساب به‌روز می‌شود.', 'If it is the same bot, this account is updated.') })}
       <div>${button(ctx.pick('ذخیرهٔ توکن', 'Save token'), null, { variant: 'secondary' })}</div></form>`, { subtle: true }));
     const danger = dangerZone(ctx, [[ctx.pick('حذف این حساب', 'Remove this account'), ctx.pick('دسترسی از سرور لغو می‌شود؛ برای خروج کامل از حساب مرورگری، در خود پیام‌رسان نیز نشست را ببندید.', 'Gateway access is revoked; for a browser account, also sign out in the messenger to remove its local session.'),
       postForm(`/dashboard/accounts/${a.key}/delete`, ctx, button(ctx.pick('حذف', 'Remove'), null, { variant: 'danger', size: 'sm', iconName: 'trash' }), { confirm: ctx.pick('این حساب حذف شود؟', 'Remove this account?') })]]);
     send(res, ctx, v.label, appPage(ctx, { title: v.label, active: 'accounts', toast: toastOf(ctx, req),
-      subtitle: v.mode === "web" ? ctx.pick(`حساب شخصی ${m.fa}`, `${m.label} personal account`) : ctx.pick(`بات ${m.fa}`, `${m.label} bot`), body: html`<div class="nx-grid nx-grid--2">${stack(v.mode === "web" ? [info] : [info, replace])}${stack([settings, danger])}</div>` }));
+      subtitle: v.mode === "web" ? ctx.pick(`حساب شخصی ${m.fa}`, `${m.label} personal account`) : ctx.pick(`بات ${m.fa}`, `${m.label} bot`), body: html`<div class="nx-grid nx-grid--2">${stack(v.mode === "web" ? [info] : [info, replace])}${stack([settings, webSend, danger])}</div>` }));
   });
 
   router.post('/dashboard/accounts/:key/settings', requireLogin, async (req, res) => {
@@ -387,13 +398,35 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
     const a = own(req, res);
     if (!a) return;
     try {
-      await accounts.updateSettings(a, { defaultChat: req.body.default_chat ?? '', allowedChats: req.body.allowed_chats ?? '', sendEnabled: req.body.send_enabled === '1' });
+      const b=req.body;
+      const web=a.mode==='web' ? {
+        ...(b.allow_default_chat==='1' ? {allowDefaultChat:true} : {}),
+        ...(b.web_send_max_per_hour!==undefined ? {webMaxPerHour:Number(b.web_send_max_per_hour)} : {}),
+        ...(b.web_send_min_interval_seconds!==undefined ? {webMinIntervalSeconds:Number(b.web_send_min_interval_seconds)} : {})
+      } : {};
+      await accounts.updateSettings(a, { defaultChat: b.default_chat ?? '', allowedChats: b.allowed_chats ?? '', sendEnabled: b.send_enabled === '1', ...web });
       log('panel', { action: 'settings', messenger: a.messenger, ok: true });
       res.redirect(303, `/dashboard/accounts/${a.key}?done=saved`);
     } catch (err) {
       const ctx = ctxOf(req);
       send(res, ctx, ctx.t('auth.failed.title'), messagePage(ctx, { title: ctx.pick('ذخیره نشد', 'Not saved'), message: ctx.text(errorText(err.message)),
         t: 'warning', action: [ctx.pick('بازگشت', 'Back'), `/dashboard/accounts/${a.key}`] }), 400);
+    }
+  });
+
+  router.post('/dashboard/accounts/:key/send',requireLogin,async(req,res)=>{
+    if(!csrfOk(req,res))return;
+    const a=own(req,res);
+    if(!a)return;
+    if(a.mode!=='web')return res.sendStatus(404);
+    const ctx=ctxOf(req);
+    const b=req.body || {};
+    try {
+      await accounts.ops(a).sendMessage({chatId:String(b.chat_id||'').trim()||undefined,text:typeof b.text==='string'?b.text:'',confirm:b.confirm==='1'});
+      return res.redirect(303,'/dashboard/accounts/'+a.key+'?done=sent');
+    } catch(err) {
+      const retry=err.message==='WEB_SEND_RATE_LIMIT'&&err.retryAfter ? ctx.pick(' ارسال بعدی حداقل پس از ',' Try again no sooner than ')+err.retryAfter+ctx.pick(' ثانیه.',' seconds.') : '';
+      return send(res,ctx,ctx.pick('ارسال تأیید نشد','Send not confirmed'),messagePage(ctx,{title:ctx.pick('ارسال تأیید نشد','Send not confirmed'),message:ctx.text(errorText(err.message))+retry,t:'warning',action:[ctx.pick('بازگشت','Back'),'/dashboard/accounts/'+a.key]}),err.message==='WEB_SEND_RATE_LIMIT'?429:400);
     }
   });
 

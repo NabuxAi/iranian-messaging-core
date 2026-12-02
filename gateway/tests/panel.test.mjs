@@ -177,6 +177,31 @@ test('Direct Web is a separate owner-scoped dashboard pairing flow', async () =>
     assert.equal(accountPage.status,200);
     assert.ok(accountPage.text.includes('My browser'));
     assert.ok(!accountPage.text.includes('name="token"'));
+    assert.ok(accountPage.text.includes('name="web_send_max_per_hour"'));
+    assert.ok(accountPage.text.includes('name="web_send_min_interval_seconds"'));
+    const url='/dashboard/accounts/'+paired.account_key;
+    const accountCsrf=csrfOf(accountPage.text);
+    const configured=await b.go(url+'/settings',{method:'POST',form:{csrf:accountCsrf,default_chat:'my-channel',allowed_chats:'',allow_default_chat:'1',send_enabled:'1',web_send_max_per_hour:'4',web_send_min_interval_seconds:'90'}});
+    assert.equal(configured.status,303);
+    const stored=gw.store.account(paired.account_key);
+    assert.deepEqual(stored.allowed_chats,['my-channel']);
+    assert.equal(stored.web_send_max_per_hour,4);
+    assert.equal(stored.web_send_min_interval_seconds,90);
+    assert.equal((await b.go(url+'/send',{method:'POST',form:{text:'Test',confirm:'1'}})).location,'/dashboard');
+    assert.equal((await b.go(url+'/send',{method:'POST',form:{csrf:accountCsrf,text:'Test'}})).status,400);
+    const pendingSend=b.go(url+'/send',{method:'POST',form:{csrf:accountCsrf,text:'Dashboard test',confirm:'1'}});
+    let job;
+    for(let i=0;i<60&&!job;i++){
+      job=(await (await relay('next',{},paired.token)).json()).job;
+      if(!job)await new Promise(r=>setTimeout(r,10));
+    }
+    assert.equal(job.op,'sendMessage');
+    assert.equal(job.args.chatId,'my-channel');
+    assert.equal((await relay('authorize',{id:job.id},paired.token)).status,200);
+    assert.equal((await relay('result',{id:job.id,ok:true,result:{messageId:'sent-panel-test'}},paired.token)).status,200);
+    assert.equal((await pendingSend).location,url+'?done=sent');
+    assert.equal((await b.go(url+'/send',{method:'POST',form:{csrf:accountCsrf,text:'Too soon',confirm:'1'}})).status,429);
+
   } finally {await gw.close();}
 });
 test('Direct Web remains hidden when disabled',async()=>{
