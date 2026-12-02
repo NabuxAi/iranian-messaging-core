@@ -148,7 +148,7 @@ export function internalRouter({ config, store, accounts, messengers, companion 
     return { account_key: v.account_key, messenger: v.messenger, label: v.label, kind: v.kind, mode: v.mode, status: v.status,
       connected_at: v.connected_at, username: v.username, default_chat: v.default_chat, publish_ready: publishReady(a), manage: true };
   };
-  const publishReady = a => Boolean(a.mode !== "web" && a.default_chat && a.send_enabled && (a.allowed_chats.includes('*') || a.allowed_chats.includes(a.default_chat)));
+  const publishReady = a => Boolean(a.mode !== 'web' && a.default_chat && a.send_enabled && (a.allowed_chats.includes('*') || a.allowed_chats.includes(a.default_chat)));
 
   router.get('/owners/accounts', (req, res) => {
     const sub = normSub(req.query.sub);
@@ -173,7 +173,7 @@ export function internalRouter({ config, store, accounts, messengers, companion 
     if (!a) return;
     const v = accounts.view(a);
     res.json({ ok: true, provider: config.providerId, account: { ...summary(a), allowed_chats: v.allowed_chats, send_enabled: v.send_enabled,
-      default_chat_title: v.default_chat_title, publish: a.mode === "web" ? [] : PUBLISH_KINDS } });
+      default_chat_title: v.default_chat_title, publish: a.mode === 'web' ? [] : PUBLISH_KINDS } });
   });
 
   async function publish(a, { kind = 'text', text = '', mediaUrl = '', title = '', link = '' }) {
@@ -346,12 +346,12 @@ export function internalRouter({ config, store, accounts, messengers, companion 
       if (companion.status(a) !== 'connected') return res.json({ ok: true, supported: false, updates: [], chats: [] });
       try {
         const result = await accounts.ops(a).listChats({limit});
-        const chats = (result.chats || []).slice(0, limit).map(c => {
+        const chats = (result.chats || []).slice(0,limit).map(c=>{
           const chat_id = String(c.id ?? c.chatId ?? c.chat_id ?? '');
-          return {chat_id, title: String(c.title || c.name || '').slice(0,200), allowed: a.allowed_chats.includes(chat_id), is_default: a.default_chat === chat_id};
-        }).filter(c => c.chat_id);
-        return res.json({ok:true, supported:true, updates:[], chats});
-      } catch (err) { return fail(res, err, 'manage', {action:'web_chats', messenger:a.messenger}); }
+          return {chat_id,title:String(c.title||c.name||'').slice(0,200),allowed:a.allowed_chats.includes(chat_id),is_default:a.default_chat===chat_id};
+        }).filter(c=>c.chat_id);
+        return res.json({ok:true,supported:true,updates:[],chats});
+      } catch(err) { return fail(res,err,'manage',{action:'web_chats',messenger:a.messenger}); }
     }
     if (!m || !can(m, 'get_updates')) {
       return res.json({ ok: true, provider: config.providerId, supported: false, messenger: a.messenger, updates: [], chats: [] });
@@ -391,12 +391,12 @@ export function internalRouter({ config, store, accounts, messengers, companion 
     let method = String(b.method || '');
     let messenger = String(b.messenger || '');
     if (method.includes('.')) [messenger, method] = method.split('.', 2);
-    if (!['bot_token', 'web_companion'].includes(method)) return res.status(400).json({ detail: 'unknown_method' });
+    if (!['bot_token','web_companion'].includes(method)) return res.status(400).json({ detail: 'unknown_method' });
     if (!messengers.some(m => m.id === messenger)) return res.status(400).json({ detail: 'unknown_messenger' });
     const owner = store.ensureOwner({ sub, email: normEmail(o.email), emailVerified: o.email_verified === true, name: o.name });
     const f = b.fields || {};
     try {
-      if (method === 'web_companion') return res.json(companion.start(owner, messenger, f));
+      if (method === 'web_companion') return res.json(companion.start(owner,messenger,f));
       const chat = String(f.default_chat_id || f.default_chat || '').trim();
       const { account: a } = await accounts.addBot(owner.id, { messenger, token: f.token, defaultChat: chat, allowSend: Boolean(chat) });
       log('connect', { messenger, ok: true });
@@ -410,16 +410,15 @@ export function internalRouter({ config, store, accounts, messengers, companion 
   });
 
   // Bot tokens connect in one step, so there are no open sessions to continue.
-  router.get('/connect/:session', (req, res) => {
-    const s = companion.session(req.params.session, normSub(req.query.sub));
-    return s ? res.json(companion.pending(s)) : res.status(404).json({ detail: 'session_not_found' });
+  router.get('/connect/:session', (req,res)=>{
+    const s=companion.session(req.params.session,normSub(req.query.sub));
+    return s?res.json(companion.pending(s)):res.status(404).json({detail:'session_not_found'});
   });
   router.post('/connect/:session', (_req, res) => res.status(404).json({ detail: 'session_not_found' }));
-  router.post('/connect/:session/cancel', (req, res) => {
-    const s = companion.session(req.params.session, normSub(req.body?.owner?.sub));
-    if (!s) return res.status(404).json({ detail: 'session_not_found' });
-    companion.cancel(s);
-    return res.json({ ok: true });
+  router.post('/connect/:session/cancel',(req,res)=>{
+    const s=companion.session(req.params.session,normSub(req.body?.owner?.sub));
+    if(!s)return res.status(404).json({detail:'session_not_found'});
+    companion.cancel(s);res.json({ok:true});
   });
 
   router.use((err, _req, res, _next) => {

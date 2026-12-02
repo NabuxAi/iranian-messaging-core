@@ -17,13 +17,13 @@ The gateway supports official bot tokens and an opt-in personal browser companio
     git clone https://github.com/NabuxAi/iranian-messaging-core.git
     cd iranian-messaging-core/gateway
     npm install
-    npm run companion
+    npm run companion -- --gateway=https://ir.nabuxai.ir
 
 3. Enter the one-time pairing code from the dashboard, sign in directly in the opened browser, then approve the connection in the terminal. The dashboard updates automatically.
 4. Leave the companion running. Resume using the account key shown in the dashboard: `npm run companion -- resume ACCOUNT_KEY`.
 5. The browser tools are `<messenger>_web_list_chats`, `<messenger>_web_read_chat` and `<messenger>_web_send_message`. Sending is off by default; it requires the exact permitted chat, enabled sending, explicit approval and local confirmation. Files and automatic bulk publishing are not supported in this mode.
 
-The deployment flag `IRAN_WEB_COMPANION_ENABLED=1` enables Direct Web. Revoke the account in the dashboard to disconnect the relay; sign out from the messenger locally to remove the browser session.
+The deployment flag `IRAN_WEB_COMPANION_ENABLED=1` enables Direct Web. It remains opt-in for the gateway operator until a real-provider smoke test succeeds. For a dashboard on the .com domain, use `--gateway=https://ir.nabuxai.com` instead. Revoke the account in the dashboard to disconnect the relay; sign out from the messenger locally to remove the browser session.
 
 ## What an account is
 

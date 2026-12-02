@@ -315,7 +315,9 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
     if (result.status === 'done') return res.redirect(303,'/dashboard/accounts/'+result.account.account_key+'?done=added');
     if (result.status === 'error') return res.redirect(303,'/dashboard/accounts');
     const guide = 'https://github.com/NabuxAi/iranian-messaging-core/tree/main/gateway#local-browser-companion';
-    const command = 'npm run companion';
+    const domain = ['ir.nabuxai.ir','ir.nabuxai.com'].includes(req.hostname) ? req.hostname : new URL(config.baseUrl).hostname;
+    const gateway = domain === 'ir.nabuxai.ir' ? 'https://ir.nabuxai.ir' : 'https://ir.nabuxai.com';
+    const command = 'npm run companion -- --gateway=' + gateway;
     const body = stack([
       notice(ctx.pick('این کد فقط برای یک اتصال است و پس از ده دقیقه منقضی می‌شود.','This code is single-use and expires after ten minutes.'),{t:'info'}),
       s.code ? html`<div class="nx-cell"><code dir="ltr" class="nx-key">${s.code}</code>${copyButton(s.code,ctx)}</div>` : notice(ctx.pick('برنامه همراه متصل شده است؛ ورود و تأیید را در مرورگر کامل کنید.','Companion paired; complete browser sign-in and approval.'),{t:'info'}),
