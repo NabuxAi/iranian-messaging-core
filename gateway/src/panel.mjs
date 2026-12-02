@@ -22,14 +22,14 @@ const SILENT_ERRORS = new Set(['login_required', 'consent_required', 'interactio
 
 const STRINGS = {
   fa: {
-    'nav.overview': 'نمای کلی', 'nav.accounts': 'بات‌ها', 'nav.connect': 'اتصال به هوش مصنوعی', 'nav.tools': 'ابزارها', 'nav.settings': 'تنظیمات'
+    'nav.overview': 'نمای کلی', 'nav.accounts': 'حساب‌ها', 'nav.connect': 'اتصال به هوش مصنوعی', 'nav.tools': 'ابزارها', 'nav.settings': 'تنظیمات'
   },
   en: {
-    'nav.overview': 'Overview', 'nav.accounts': 'Bots', 'nav.connect': 'Connect to AI', 'nav.tools': 'Tools', 'nav.settings': 'Settings'
+    'nav.overview': 'Overview', 'nav.accounts': 'Accounts', 'nav.connect': 'Connect to AI', 'nav.tools': 'Tools', 'nav.settings': 'Settings'
   }
 };
 
-export function panelRouter({ config, keys, store, accounts, messengers, sessions, nabuauth, oauth, version }) {
+export function panelRouter({ config, keys, store, accounts, messengers, sessions, nabuauth, oauth, companion, version }) {
   const router = express.Router();
   router.use(express.urlencoded({ extended: false, limit: '64kb' }));
   const host = new URL(config.baseUrl).host;
@@ -41,7 +41,7 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
     baseUrl: config.baseUrl, host, nabuauthUrl: config.nabuauth.url, nabuauthEnabled: nabuauth.enabled, strings: STRINGS,
     nav: [
       { key: 'overview', href: '/dashboard', label: { fa: 'نمای کلی', en: 'Overview' }, icon: 'overview', section: 'workspace' },
-      { key: 'accounts', href: '/dashboard/accounts', label: { fa: 'بات‌ها', en: 'Bots' }, icon: 'accounts', section: 'workspace' },
+      { key: 'accounts', href: '/dashboard/accounts', label: { fa: 'حساب‌ها', en: 'Accounts' }, icon: 'accounts', section: 'workspace' },
       { key: 'connect', href: '/dashboard/connect', label: { fa: 'اتصال به هوش مصنوعی', en: 'Connect to AI' }, icon: 'connect', section: 'workspace' },
       { key: 'tools', href: '/dashboard/tools', label: { fa: 'ابزارها', en: 'Tools' }, icon: 'tools', section: 'workspace' },
       { key: 'settings', href: '/dashboard/settings', label: { fa: 'تنظیمات', en: 'Settings' }, icon: 'settings', section: 'developers' }
@@ -52,7 +52,7 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
   const mTile = (m, size = 28) => tile(m.color, 'chat', size);
   const mName = (ctx, m) => (ctx.lang === 'fa' ? m.fa : m.label);
   const toastOf = (ctx, req) => ({
-    added: ctx.pick('بات وصل شد', 'Bot connected'), saved: ctx.pick('ذخیره شد', 'Saved'), checked: ctx.pick('بررسی شد', 'Checked'),
+    added: ctx.pick('حساب وصل شد', 'Account connected'), saved: ctx.pick('ذخیره شد', 'Saved'), checked: ctx.pick('بررسی شد', 'Checked'),
     removed: ctx.pick('حذف شد', 'Removed'), revoked: ctx.pick('دسترسی‌ها قطع شد', 'Access revoked')
   })[String(req.query.done || '')] || null;
 
@@ -180,13 +180,13 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
       const m = messengers.find(x => x.id === v.messenger);
       return [
         html`<a href="/dashboard/accounts/${v.account_key}" class="nx-cell">${m ? mTile(m, 32) : ''}<span class="nx-cell__main"><span class="nx-cell__title" style="display:block"><bdi>${v.label}</bdi></span><span class="nx-cell__sub" style="display:block">${m ? mName(ctx, m) : v.messenger}</span></span></a>`,
-        statusBadge(ctx, v.status),
+        html`${statusBadge(ctx, v.status)} ${badge(v.mode === 'web' ? 'Web' : 'Bot API', 'info', false)}`,
         v.send_enabled ? badge(ctx.pick('ارسال روشن', 'Sending on'), 'success') : badge(ctx.pick('فقط خواندن', 'Read only'), 'neutral')
       ];
     });
     const accountsCard = card(table([ctx.pick('بات', 'Bot'), ctx.pick('وضعیت', 'Status'), ctx.pick('ارسال', 'Sending')], rows, {
       empty: emptyState(ctx.pick('هنوز باتی وصل نشده', 'No bots yet'), ctx.pick('اولین بات خود را وصل کنید.', 'Connect your first bot.'),
-        { action: button(ctx.pick('افزودن بات', 'Add a bot'), '/dashboard/accounts/new', { iconName: 'plus' }) })
+        { action: button(ctx.pick('افزودن حساب', 'Add account'), '/dashboard/accounts/new', { iconName: 'plus' }) })
     }), { title: ctx.pick('بات‌ها', 'Bots'), flush: true, actions: button(ctx.pick('مدیریت', 'Manage'), '/dashboard/accounts', { variant: 'ghost', size: 'sm' }) });
     const start = card(steps([
       [ctx.pick('ورود با حساب Nabux', 'Sign in with Nabux'), '', true],
@@ -200,7 +200,7 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
       title: ctx.t('nav.overview'), active: 'overview', toast: toastOf(ctx, req),
       subtitle: ctx.pick(`خوش آمدید${req.owner.name ? `، ${req.owner.name}` : ''}. بات‌های پیام‌رسان‌های ایرانی شما در یک نگاه.`,
         `Welcome${req.owner.name ? `, ${req.owner.name}` : ''}. Your Iranian messenger bots at a glance.`),
-      actions: button(ctx.pick('افزودن بات', 'Add a bot'), '/dashboard/accounts/new', { iconName: 'plus' }),
+      actions: button(ctx.pick('افزودن حساب', 'Add account'), '/dashboard/accounts/new', { iconName: 'plus' }),
       body: stack([stats, html`<div class="nx-grid nx-grid--2">${accountsCard}${stack([start, endpoint])}</div>`])
     }));
   });
@@ -214,7 +214,7 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
       const rows = mine.map(v => [
         html`<a href="/dashboard/accounts/${v.account_key}"><b><bdi>${v.label}</bdi></b></a>${v.username ? html`<br><span class="nx-muted" dir="ltr">@${v.username}</span>` : ''}`,
         v.default_chat ? html`<code dir="ltr">${v.default_chat}</code>` : html`<span class="nx-muted">${ctx.pick('تعیین نشده', 'Not set')}</span>`,
-        statusBadge(ctx, v.status),
+        html`${statusBadge(ctx, v.status)} ${badge(v.mode === 'web' ? 'Web' : 'Bot API', 'info', false)}`,
         v.send_enabled ? badge(ctx.pick('ارسال روشن', 'Sending on'), 'success') : badge(ctx.pick('فقط خواندن', 'Read only'))
       ]);
       return card(table([ctx.pick('بات', 'Bot'), ctx.pick('کانال پیش‌فرض', 'Default channel'), ctx.pick('وضعیت', 'Status'), ctx.pick('ارسال', 'Sending')], rows, {
@@ -223,13 +223,14 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
         subtitle: ctx.text(m.tokenHelp),
         actions: button(ctx.pick('افزودن بات', 'Add bot'), `/dashboard/accounts/new?messenger=${m.id}`, { variant: 'secondary', size: 'sm', iconName: 'plus' }) });
     });
-    const web = notice(ctx.pick('حالت وب (حساب شخصی خودتان در یک پنجرهٔ Chrome روی سرور) در مرحلهٔ بعد اضافه می‌شود. این حالت غیررسمی است و ممکن است حساب را محدود کند؛ تا آن زمان نسخهٔ محلی هر پیام‌رسان (npx -y @nabuxai/<name>-mcp) را روی رایانهٔ خودتان به کار ببرید.',
-      'Web mode (your own account in a Chrome window on the server) comes in the next phase. It is unofficial and can get an account limited; until then, run each messenger\'s local server (npx -y @nabuxai/<name>-mcp) on your own computer.'),
-    { t: 'warning', title: ctx.pick('حساب شخصی (حالت وب)', 'Your own account (web mode)') });
+    const web = companion.enabled ? card(stack([
+      notice(ctx.pick('حساب شخصی را بدون توکن بات با مرورگر روی دستگاه خود وصل کنید.', 'Connect your own account through a browser on your device without a bot token.'), {t:'info'}),
+      button(ctx.pick('اتصال مرورگری','Connect browser'),'/dashboard/accounts/new?mode=web',{variant:'secondary'})
+    ]),{title:ctx.pick('حساب شخصی (حالت وب)','Personal account (web mode)')}) : '';
     send(res, ctx, ctx.t('nav.accounts'), appPage(ctx, {
       title: ctx.t('nav.accounts'), active: 'accounts', toast: toastOf(ctx, req),
       subtitle: ctx.pick('هر بات یک حساب است: توکنش رمزنگاری‌شده نگه داشته می‌شود و فقط به گفت‌وگوهای مجاز می‌نویسد.', 'Each bot is one account: its token is kept encrypted and it writes only to allowed chats.'),
-      actions: button(ctx.pick('افزودن بات', 'Add a bot'), '/dashboard/accounts/new', { iconName: 'plus' }),
+      actions: button(ctx.pick('افزودن حساب', 'Add account'), '/dashboard/accounts/new', { iconName: 'plus' }),
       body: stack([...cards, web])
     }));
   });
@@ -237,6 +238,25 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
   function newBotPage(req, res, { values = {}, error = null, status = 200 } = {}) {
     const ctx = ctxOf(req);
     const chosen = messengers.find(m => m.id === (values.messenger || req.query.messenger)) || messengers[0];
+    const webMode = companion.enabled && (values.mode || req.query.mode) === 'web';
+    const modeLinks = companion.enabled ? html`<div class="nx-inline" role="group" aria-label="${ctx.pick('روش اتصال', 'Connection method')}">${button(ctx.pick('ربات رسمی (Bot API)','Official Bot API'), '/dashboard/accounts/new?messenger=' + chosen.id, { variant: webMode ? 'secondary' : 'primary' })}${button(ctx.pick('حساب شخصی (Direct Web)','Direct Web'), '/dashboard/accounts/new?mode=web&messenger=' + chosen.id, { variant: webMode ? 'primary' : 'secondary', iconName: 'monitor' })}</div>` : '';
+    if (webMode) {
+      const form = html`<form method="post" action="/dashboard/accounts/web" class="nx-stack nx-stack--md">${ctx.csrfField()}
+        ${error ? notice(error, { t: 'danger' }) : ''}
+        ${selectField('messenger', ctx.pick('پیام‌رسان', 'Messenger'), messengers.map(m => [m.id, mName(ctx, m)]), { value: chosen.id })}
+        ${notice(ctx.pick('روش غیررسمی است؛ ممکن است پیام‌رسان حساب را محدود کند. رمز، کد ورود و نشست مرورگر روی دستگاه خودتان می‌ماند. داده‌های درخواست‌شده توسط MCP به درگاه ارسال می‌شوند.', 'Unofficial method; account restrictions are possible. Passwords, login codes and browser sessions stay on your device. Data requested through MCP is relayed to the gateway.'), {t:'warning'})}
+        ${checkbox('acknowledge_risk', ctx.pick('مالک حساب هستم و دسترسی مرورگری به حساب خود را می‌پذیرم.', 'I own the account and consent to browser access.'), {checked:false})}
+        <div>${button(ctx.pick('شروع اتصال مرورگری', 'Start browser connection'), null, {iconName:'plug'})}</div></form>`;
+      return send(res, ctx, ctx.pick('افزودن حساب', 'Add account'), appPage(ctx, {
+        title: ctx.pick('افزودن حساب', 'Add account'), active:'accounts',
+        subtitle:ctx.pick('اتصال بدون توکن بات از طریق مرورگر شخصی', 'Connect a personal browser account without a bot token'),
+        body:stack([modeLinks,grid([card(form),card(steps([
+          [ctx.pick('دریافت کد اتصال','Get a pairing code'),''],
+          [ctx.pick('اجرای برنامه همراه و ورود در Chrome','Run the companion and sign in to Chrome'),''],
+          [ctx.pick('تأیید اتصال و استفاده از ابزارهای MCP','Approve connection and use MCP tools'),'']
+        ],ctx.lang),{title:ctx.pick('نحوه اتصال','How it works')})])])
+      }),status);
+    }
     const form = html`<form method="post" action="/dashboard/accounts/new" class="nx-stack nx-stack--md">${ctx.csrfField()}
       ${error ? notice(error, { t: 'danger' }) : ''}
       ${selectField('messenger', ctx.pick('پیام‌رسان', 'Messenger'), messengers.map(m => [m.id, mName(ctx, m)]), { value: chosen.id })}
@@ -246,12 +266,12 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
         placeholder: '@channel', hint: ctx.pick(`جایی که Social و ابزار انتشار در آن پست می‌گذارند: ${ctx.text(chosen.chatHint)}`, `Where Social and publishing post: ${ctx.text(chosen.chatHint)}`) })}
       ${checkbox('allow_send', ctx.pick('اجازهٔ ارسال به همین کانال را بده (آن را به فهرست مجاز اضافه و ارسال را روشن می‌کند)', 'Allow sending to this chat (adds it to the allowed chats and turns sending on)'), { checked: values.allow_send !== false })}
       <div>${button(ctx.pick('بررسی و وصل کردن', 'Check and connect'), null, { iconName: 'plug' })}</div></form>`;
-    send(res, ctx, ctx.pick('افزودن بات', 'Add a bot'), appPage(ctx, {
-      title: ctx.pick('افزودن بات', 'Add a bot'), active: 'accounts',
+    send(res, ctx, ctx.pick('افزودن حساب', 'Add account'), appPage(ctx, {
+      title: ctx.pick('افزودن حساب', 'Add account'), active: 'accounts',
       subtitle: ctx.pick('توکن با getMe در خود پیام‌رسان بررسی و سپس رمزنگاری‌شده ذخیره می‌شود. هیچ‌جا نمایش داده نمی‌شود.',
         'The token is checked with the messenger\'s getMe, then stored encrypted. It is never shown again.'),
-      body: html`<div class="nx-grid nx-grid--2">${card(form)}${card(stack(messengers.map(m => html`<div class="nx-cell" style="align-items:flex-start">${mTile(m, 24)}<div><b>${mName(ctx, m)}</b><p class="nx-muted">${ctx.text(m.tokenHelp)}</p></div></div>`)),
-        { title: ctx.pick('توکن را از کجا بگیرم؟', 'Where do I get a token?') })}</div>`
+      body: stack([modeLinks,html`<div class="nx-grid nx-grid--2">${card(form)}${card(stack(messengers.map(m => html`<div class="nx-cell" style="align-items:flex-start">${mTile(m, 24)}<div><b>${mName(ctx, m)}</b><p class="nx-muted">${ctx.text(m.tokenHelp)}</p></div></div>`)),
+        { title: ctx.pick('توکن را از کجا بگیرم؟', 'Where do I get a token?') })}</div>`])
     }), status);
   }
 
@@ -274,6 +294,53 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
     }
   });
 
+  router.post('/dashboard/accounts/web', requireLogin, (req,res) => {
+    if (!csrfOk(req,res)) return;
+    if (!companion.enabled) return res.sendStatus(404);
+    const messenger = String(req.body?.messenger || '');
+    if (!messengers.some(m => m.id === messenger)) return newBotPage(req,res,{values:{mode:'web'},error:ctxOf(req).pick('پیام‌رسان نامعتبر است','Invalid messenger'),status:400});
+    try {
+      const result = companion.start(req.owner,messenger,{acknowledge_risk:req.body.acknowledge_risk === '1'});
+      return res.redirect(303,'/dashboard/accounts/web/' + result.session);
+    } catch(err) {
+      return newBotPage(req,res,{values:{mode:'web',messenger},error:err.message === 'EXPLICIT_CONFIRMATION_REQUIRED' ? ctxOf(req).pick('ابتدا رضایت اتصال به حساب شخصی را تأیید کنید.','Confirm your consent to connect the personal account first.') : ctxOf(req).text(errorText(err.message)),status:400});
+    }
+  });
+  const webSession = req => companion.enabled ? companion.session(req.params.session,req.owner.subs[0]) : null;
+  router.get('/dashboard/accounts/web/:session',requireLogin,(req,res) => {
+    const s = webSession(req);
+    if (!s) return res.redirect(303,'/dashboard/accounts/new?mode=web');
+    const ctx = ctxOf(req);
+    const result = companion.pending(s);
+    if (result.status === 'done') return res.redirect(303,'/dashboard/accounts/'+result.account.account_key+'?done=added');
+    if (result.status === 'error') return res.redirect(303,'/dashboard/accounts');
+    const guide = 'https://github.com/NabuxAi/iranian-messaging-core/tree/main/gateway#local-browser-companion';
+    const command = 'npm run companion';
+    const body = stack([
+      notice(ctx.pick('این کد فقط برای یک اتصال است و پس از ده دقیقه منقضی می‌شود.','This code is single-use and expires after ten minutes.'),{t:'info'}),
+      s.code ? html`<div class="nx-cell"><code dir="ltr" class="nx-key">${s.code}</code>${copyButton(s.code,ctx)}</div>` : notice(ctx.pick('برنامه همراه متصل شده است؛ ورود و تأیید را در مرورگر کامل کنید.','Companion paired; complete browser sign-in and approval.'),{t:'info'}),
+      html`<p>${ctx.pick('در پوشه gateway مخزن پروژه، پس از نصب وابستگی‌ها، این دستور را اجرا کنید:','In the repository gateway directory, after installing dependencies, run:')}</p><div class="nx-cell"><code dir="ltr">${command}</code>${copyButton(command,ctx)}</div>`,
+      button(ctx.pick('راهنمای نصب برنامه همراه','Companion installation guide'),guide,{variant:'secondary'}),
+      html`<div data-web-pairing="${s.id}"></div>`,
+      button(ctx.pick('بررسی وضعیت','Refresh status'),'/dashboard/accounts/web/'+s.id,{variant:'secondary',iconName:'refresh'}),
+      postForm('/dashboard/accounts/web/'+s.id+'/cancel',ctx,button(ctx.pick('لغو اتصال','Cancel pairing'),null,{variant:'ghost'}))
+    ]);
+    return send(res,ctx,ctx.pick('اتصال مرورگری','Browser connection'),appPage(ctx,{title:ctx.pick('اتصال مرورگری','Browser connection'),active:'accounts',body:card(body)}));
+  });
+  router.get('/dashboard/accounts/web/:session/status',requireLogin,(req,res) => {
+    res.set('Cache-Control','no-store');
+    const s = webSession(req);
+    if (!s) return res.status(404).json({status:'expired'});
+    const result = companion.pending(s);
+    return res.json({status:result.status,...(result.status==='done'?{account:result.account.account_key}:{})});
+  });
+  router.post('/dashboard/accounts/web/:session/cancel',requireLogin,(req,res) => {
+    if (!csrfOk(req,res)) return;
+    const s = webSession(req);
+    if (s) companion.cancel(s);
+    return res.redirect(303,'/dashboard/accounts/new?mode=web');
+  });
+
   const own = (req, res) => {
     const a = accounts.get(req.owner.id, req.params.key);
     if (!a) { res.redirect(303, '/dashboard/accounts'); return null; }
@@ -290,7 +357,7 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
       [ctx.pick('پیام‌رسان', 'Messenger'), html`<span class="nx-cell">${mTile(m, 20)}${mName(ctx, m)}</span>`],
       [ctx.pick('بات', 'Bot'), v.username ? html`<span dir="ltr">@${v.username}</span>` : (v.bot_name || '—')],
       [ctx.pick('وضعیت', 'Status'), html`${statusBadge(ctx, v.status)} ${v.verified ? '' : badge(ctx.pick('بررسی‌نشده', 'Not verifiable'), 'warning')}`],
-      [ctx.pick('حالت', 'Mode'), badge(ctx.pick('بات رسمی', 'Official bot'), 'info', false)],
+      [ctx.pick('حالت', 'Mode'), badge(v.mode === 'web' ? ctx.pick('حساب شخصی مرورگری', 'Personal browser account') : ctx.pick('بات رسمی', 'Official bot'), 'info', false)],
       [ctx.pick('کلید حساب', 'Account key'), html`<span class="nx-cell"><code dir="ltr" class="nx-key">${v.account_key}</code>${copyButton(v.account_key, ctx)}</span>`],
       [ctx.pick('توانایی‌ها', 'Can do'), html`<span dir="ltr">${v.capabilities.join(', ')}</span>`]
     ]), { title: ctx.pick('مشخصات', 'Details'), actions: postForm(`/dashboard/accounts/${a.key}/check`, ctx,
@@ -300,17 +367,17 @@ export function panelRouter({ config, keys, store, accounts, messengers, session
         hint: ctx.pick(`انتشار از Social و ابزارها بدون chatId به این‌جا می‌رود. ${ctx.text(m.chatHint)}${v.default_chat_title ? ` — ${v.default_chat_title}` : ''}`,
           `Publishing from Social, and tools called without a chatId, go here. ${ctx.text(m.chatHint)}${v.default_chat_title ? ` — ${v.default_chat_title}` : ''}`) })}
       ${textareaField('allowed_chats', ctx.pick('گفت‌وگوهای مجاز برای نوشتن', 'Chats it may write to'), { value: v.allowed_chats.join('\n'), ltr: true, mono: true, rows: 4,
-        hint: ctx.pick('هر خط یک گفت‌وگو. «*» یعنی هر گفت‌وگو. خالی یعنی هیچ‌جا.', 'One chat per line. "*" means any chat. Empty means none.') })}
+        hint: v.mode === 'web' ? ctx.pick('هر خط یک شناسه دقیق گفت‌وگو. علامت * مجاز نیست.','One exact chat ID per line. Wildcards are not permitted.') : ctx.pick('هر خط یک گفت‌وگو. «*» یعنی هر گفت‌وگو. خالی یعنی هیچ‌جا.', 'One chat per line. "*" means any chat. Empty means none.') })}
       ${checkbox('send_enabled', ctx.pick('ارسال روشن باشد (بدون این، بات فقط می‌خواند و پیش‌نمایش می‌دهد)', 'Sending is on (without it the bot only reads and previews)'), { checked: v.send_enabled })}
       <div>${button(ctx.pick('ذخیره', 'Save'))}</div></form>`, { title: ctx.pick('قفل‌های ارسال', 'Write locks'),
       subtitle: ctx.pick('هر ارسال از هوش مصنوعی نیاز به تأیید صریح (confirm)، گفت‌وگوی مجاز و روشن بودن ارسال دارد.', 'Every send from an AI needs an explicit confirm, an allowed chat, and sending on.') });
     const replace = card(details(ctx.pick('جایگزینی توکن', 'Replace the token'), html`<form method="post" action="/dashboard/accounts/new" class="nx-stack nx-stack--md">${ctx.csrfField()}<input type="hidden" name="messenger" value="${a.messenger}">
       ${textField('token', ctx.pick('توکن تازه', 'New token'), { type: 'password', required: true, ltr: true, autocomplete: 'off', hint: ctx.pick('اگر توکن همین بات باشد، همین حساب به‌روز می‌شود.', 'If it is the same bot, this account is updated.') })}
       <div>${button(ctx.pick('ذخیرهٔ توکن', 'Save token'), null, { variant: 'secondary' })}</div></form>`, { subtle: true }));
-    const danger = dangerZone(ctx, [[ctx.pick('حذف این بات', 'Remove this bot'), ctx.pick('توکن از این سرور پاک می‌شود و Social دیگر به آن منتشر نمی‌کند.', 'The token is erased from this server and Social stops publishing to it.'),
-      postForm(`/dashboard/accounts/${a.key}/delete`, ctx, button(ctx.pick('حذف', 'Remove'), null, { variant: 'danger', size: 'sm', iconName: 'trash' }), { confirm: ctx.pick('این بات حذف شود؟', 'Remove this bot?') })]]);
+    const danger = dangerZone(ctx, [[ctx.pick('حذف این حساب', 'Remove this account'), ctx.pick('دسترسی از سرور لغو می‌شود؛ برای خروج کامل از حساب مرورگری، در خود پیام‌رسان نیز نشست را ببندید.', 'Gateway access is revoked; for a browser account, also sign out in the messenger to remove its local session.'),
+      postForm(`/dashboard/accounts/${a.key}/delete`, ctx, button(ctx.pick('حذف', 'Remove'), null, { variant: 'danger', size: 'sm', iconName: 'trash' }), { confirm: ctx.pick('این حساب حذف شود؟', 'Remove this account?') })]]);
     send(res, ctx, v.label, appPage(ctx, { title: v.label, active: 'accounts', toast: toastOf(ctx, req),
-      subtitle: ctx.pick(`بات ${m.fa}`, `${m.label} bot`), body: html`<div class="nx-grid nx-grid--2">${stack([info, replace])}${stack([settings, danger])}</div>` }));
+      subtitle: v.mode === "web" ? ctx.pick(`حساب شخصی ${m.fa}`, `${m.label} personal account`) : ctx.pick(`بات ${m.fa}`, `${m.label} bot`), body: html`<div class="nx-grid nx-grid--2">${stack(v.mode === "web" ? [info] : [info, replace])}${stack([settings, danger])}</div>` }));
   });
 
   router.post('/dashboard/accounts/:key/settings', requireLogin, async (req, res) => {

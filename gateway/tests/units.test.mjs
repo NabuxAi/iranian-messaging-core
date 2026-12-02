@@ -103,4 +103,5 @@ test('access log paths hide account keys and never carry a query', () => {
   assert.equal(redactPath('/internal/v1/owners/accounts?sub=s&email=e'), '/internal/v1/owners/accounts');
   assert.equal(redactPath('/oauth/consent/abc123'), '/oauth/consent/…');
   assert.equal(redactPath('/internal/v1/connect/methods'), '/internal/v1/connect/methods');
+  assert.equal(redactPath('/dashboard/accounts/web/pair-session/status'), '/dashboard/accounts/web/…/status');
 });

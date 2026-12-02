@@ -193,6 +193,27 @@
     if (msg && !window.confirm(msg)) ev.preventDefault();
   });
 
+  /* ---- local browser pairing -------------------------------------------- */
+  var pairing = doc.querySelector('[data-web-pairing]');
+  if (pairing) {
+    var path = '/dashboard/accounts/web/' + encodeURIComponent(pairing.getAttribute('data-web-pairing'));
+    function pollPairing() {
+      fetch(path + '/status', { credentials: 'same-origin', cache: 'no-store' }).then(function (res) {
+        if (res.status === 404) { location.replace('/dashboard/accounts/new?mode=web'); return null; }
+        if (!res.ok || res.redirected) throw new Error('Pairing status unavailable');
+        return res.json();
+      }).then(function (data) {
+        if (!data) return;
+        if (data.status === 'done' && /^irm_[a-z]+_[a-z0-9]{32}$/.test(data.account)) {
+          location.replace('/dashboard/accounts/' + data.account + '?done=added'); return;
+        }
+        if (data.status === 'error') { location.replace('/dashboard/accounts'); return; }
+        setTimeout(pollPairing, 3000);
+      }).catch(function () { setTimeout(pollPairing, 5000); });
+    }
+    setTimeout(pollPairing, 3000);
+  }
+
   /* ---- server flash ------------------------------------------------------ */
   var flash = doc.body && doc.body.getAttribute("data-toast");
   if (flash) toast(flash);

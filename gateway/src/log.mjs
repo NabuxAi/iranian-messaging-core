@@ -12,6 +12,7 @@ export function redactPath(p) {
   return String(p || '').split('?')[0]
     .replace(/(irm_[a-z]+_)[a-z0-9]+/gi, '$1…')
     .replace(/(\/internal\/v1\/connect\/)(?!methods|start)[^/]+/, '$1…')
+    .replace(/(\/dashboard\/accounts\/web\/)[^/]+/, '$1…')
     .replace(/(\/oauth\/consent\/)[^/]+/, '$1…')
     .slice(0, 200);
 }
