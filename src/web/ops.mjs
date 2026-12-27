@@ -168,6 +168,8 @@ export function createWebOps(driver) {
     markRead: ({ chatId }) => run('markRead', { chatId: String(chatId) }),
 
     sendLocation({ chatId, latitude, longitude, confirm }) {
+      const coordinate = value => typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+      if (!coordinate(latitude) || !coordinate(longitude)) throw new Error('INVALID_COORDINATES');
       const lat = Number(latitude); const lng = Number(longitude);
       if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) throw new Error('INVALID_COORDINATES');
       return run('sendLocation', { chatId: String(chatId), latitude: lat, longitude: lng }, () => guardWrite(driver, chatId, confirm));
